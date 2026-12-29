@@ -38,8 +38,9 @@ try {
     AudioBufferSourceNode.prototype.start = function (...args) {
       if (this.buffer?.sampleRate === 24000) {
         if (this.buffer.duration === 0.32) foley.paws++
-        if (this.buffer.duration === 4.8) foley.cues.push(args[1])
       }
+      // The courtship jingle is the only clip played as an excerpt.
+      if (args.length === 3) foley.cues.push(args[1])
       return startAudio.apply(this, args)
     }
     const orig = Hunt.prototype.tick

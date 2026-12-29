@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { Hunt, seedRandom, terrain } from './src/sim.js'
 import { sightingTick } from './src/sighting.js'
 import { snowStep, pawRate } from './src/paws.js'
-import { renderRomance } from './src/romance.js'
 
 test('a sighting requires a rare roll and a viable line between trees, then leaves the hunt unchanged', () => {
   const g = new Hunt(terrain(), seedRandom(451))
@@ -55,9 +54,7 @@ test('snow impacts are varied and both sound buffers have smooth ends and headro
   const random = seedRandom(344)
   const steps = Array.from({ length: 8 }, () => snowStep(random))
   assert.notDeepEqual(steps[0], steps[1])
-  const cue = renderRomance(pawRate)
-  assert.equal(cue.length, 4.8 * pawRate)
-  for (const take of [...steps, cue]) {
+  for (const take of steps) {
     assert.ok(take.every((v) => Math.abs(v) < 1))
     assert.ok(take.some((v) => Math.abs(v) > 0.1))
     assert.ok(Math.abs(take[0]) < 0.001 && Math.abs(take.at(-1)) < 0.001)

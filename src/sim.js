@@ -63,6 +63,7 @@ export class Hunt {
       this.steps =
         0
     this.events = []
+    this.messages = []
     this.tracks = []
     this.wind = 1.14
     this.feed = 0
@@ -249,6 +250,7 @@ export class Hunt {
   }
   say(text) {
     this.note = text
+    this.messages.push(text)
     this.feedback = 1.55
   }
   assist(dt) {
