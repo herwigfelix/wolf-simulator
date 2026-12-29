@@ -1,0 +1,499 @@
+import { sightings } from './wildlife/bigfoot.js'
+import { shop } from './trade.js'
+import { fittingRoom } from './gear.js'
+import { companions } from './wolf.js'
+import { player } from './player.js'
+import { landmarks, sled, encounters } from './objects.js'
+import { fieldDetails, heatVision } from './field.js'
+import { territory } from './territory.js'
+import { muzzle } from './muzzle.js'
+import { footprints } from './tracks.js'
+import { effects } from './effects.js'
+import * as T from 'three'
+import { height, seedRandom, terrain } from './sim.js'
+import { animal } from './animals.js'
+import {
+  daylight,
+  sky,
+  sunDir,
+  winterLight,
+  drift,
+  snowDetail,
+} from './atmosphere.js'
+import { undergrowth } from './undergrowth.js'
+
+const { cos, sin, PI } = Math
+
+function surfaces(manager) {
+  const bark = new T.Texture(),
+    snow = new T.Texture()
+  for (const t of [bark, snow]) {
+    t.wrapS = t.wrapT = T.MirroredRepeatWrapping
+    t.colorSpace = T.SRGBColorSpace
+    t.anisotropy = 8
+  }
+  bark.repeat.set(1, 8)
+  snow.repeat.set(83, 83)
+  new T.ImageLoader(manager).load('/surfaces.png', (img) => {
+    for (const [i, tex] of [bark, snow].entries()) {
+      const tile = document.createElement('canvas')
+      const n = (tile.width = tile.height = Math.floor(img.width / 2) - 6)
+      tile
+        .getContext('2d')
+        .drawImage(img, (i * img.width) / 2 + 3, 3, n, n, 0, 0, n, n)
+      tex.image = tile
+      tex.needsUpdate = true
+    }
+  })
+  return { bark, snow }
+}
+function pine() {
+  // Irregular, flared roots at eye level, tapering into the crown.
+  const trunk = new T.CylinderGeometry(1, 1, 1, 12, 7, true)
+  const pos = trunk.attributes.position
+  for (let i = 0; i < pos.count; i++) {
+    const f = (pos.getY(i) + 0.5) ** 2
+    const x = pos.getX(i),
+      z = pos.getZ(i)
+    const r =
+      (1 - f * 0.87) *
+      (1 +
+        0.065 * cos(14 * x + 4 * z) +
+        (0.68 + 0.27 * sin(x * 7 + z * 12)) * Math.exp(-f * 41))
+    pos.setXYZ(i, x * r + f * f * 0.63, f, z * r - 0.29 * f)
+    trunk.attributes.uv.setY(i, f)
+  }
+  trunk.computeVertexNormals()
+  return trunk
+}
+function forest(scene, objects, maps, manager) {
+  const rand = seedRandom(7331),
+    atlas = (maps.atlas = new T.TextureLoader(manager).load('/spruce.png'))
+  atlas.colorSpace = T.SRGBColorSpace
+  atlas.anisotropy = 4
+  const leaf = new T.MeshLambertMaterial({
+    map: atlas,
+    side: T.DoubleSide,
+    alphaTest: 0.39,
+    alphaToCoverage: true,
+  })
+  winterLight(leaf, true)
+  const bark = winterLight(
+    new T.MeshLambertMaterial({
+      map: maps.bark,
+      bumpMap: maps.bark,
+      bumpScale: 0.025,
+    }),
+  )
+  const stone = winterLight(
+    new T.MeshLambertMaterial({
+      vertexColors: true,
+      map: maps.snow,
+      bumpMap: maps.bark,
+      bumpScale: 0.035,
+    }),
+  )
+  const trunk = pine()
+  const rock = new T.IcosahedronGeometry(1, 3),
+    colors = [],
+    pos = rock.attributes.position
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i)
+    const v =
+      1 + 0.09 * sin(9 * x + z) * cos(y * 7) + 0.05 * sin(24 * z + 19 * x)
+    pos.setXYZ(i, x * v, y * v ** 0.38, z * v)
+    rock.attributes.uv.setXY(i, (x + 0.26 * y) * 0.007, (z + 0.24 * y) * 0.007)
+    colors.push(
+      ...new T.Color(
+        y > 0.54 + sin(x * 9) * 0.13
+          ? 0xffffff
+          : y > 0.22
+            ? 0x555657
+            : 0x43464a,
+      ).toArray(),
+    )
+  }
+  rock.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  rock.computeVertexNormals()
+  function cut(x, y, w, h, side = false) {
+    const g = new T.PlaneGeometry(1, 1).translate(
+      side ? 0.5 : 0,
+      side ? -0.22 : 0.5,
+      0,
+    )
+    const uv = g.attributes.uv
+    for (let i = 0; i < 4; i++)
+      uv.setXY(
+        i,
+        (x + uv.getX(i) * w) / 1254,
+        1 - (y + (1 - uv.getY(i)) * h) / 1254,
+      )
+    return g
+  }
+  // The atlas trunk runs through pixel 294. Centre the crown planes on
+  // that line and cut away the exposed stem where the solid bole takes over.
+  const crown = cut(0, 0, 532, 1140)
+  crown.scale(1, 1140 / 1254, 1)
+  crown.translate(0.5 - 294 / 532, 114 / 1254, 0)
+  const types = [
+    [trunk, bark],
+    [rock, stone],
+    [crown, leaf],
+    [cut(540, 170, 714, 375, true), leaf],
+    [cut(536, 694, 718, 505), leaf],
+  ]
+  const batches = new Map(),
+    dummy = new T.Object3D()
+  function instance(type, x, y, z, w, h, l, rot, tint, tilt = 0) {
+    const key = type + ':' + Math.floor(x / 38) + ':' + Math.floor(z / 38)
+    if (!batches.has(key)) batches.set(key, { type, items: [] })
+    dummy.position.set(x, y, z)
+    dummy.scale.set(w, h, l)
+    dummy.rotation.set(0, rot, tilt, 'YXZ')
+    dummy.updateMatrix()
+    batches.get(key).items.push([dummy.matrix.clone(), tint])
+  }
+  for (const { x, z, r, h, rock } of objects) {
+    const y = height(x, z),
+      rot = rand() * PI
+    if (rock) {
+      instance(1, x, y - 0.19, z, r, h, r, rot, 0.7 + rand() * 0.35)
+      continue
+    }
+    instance(0, x, y - 0.35, z, r, h, r, rot, 0.52 + rand() * 0.48)
+    const tint = 0.7 + rand() * 0.55
+    const spread = h * (0.27 + rand() * 0.23)
+    const low = rand() < 0.39
+    const lift = low ? 0.005 : 0.09 + rand() * 0.13
+    for (let i = 0; i < 3; i++)
+      instance(
+        2,
+        x,
+        y + h * lift,
+        z,
+        spread,
+        h * (1.05 - lift),
+        1,
+        rot + (i * PI) / 3,
+        tint,
+      )
+    for (let i = 0; i < 10; i++) {
+      const w = (0.27 + rand() * 0.18) * spread
+      instance(
+        3,
+        x,
+        y + h * (lift + 0.115 + 0.043 * i),
+        z,
+        w,
+        w * 0.54,
+        1,
+        rot + i * 2.4,
+        tint,
+        -rand() * 0.33,
+      )
+    }
+  }
+  for (let i = 0; i < 2600; i++) {
+    const x = rand() * 280 - 140,
+      z = rand() * 280 - 140
+    if (Math.abs(x) < 1.8 && z > -15 && z < 2) continue
+    const w = 0.22 + rand() ** 2 * 1.49,
+      rot = rand() * PI,
+      tint = 0.45 + rand() * 0.5
+    for (let j = 0; j < 2; j++)
+      instance(
+        4,
+        x,
+        height(x, z) - 0.07,
+        z,
+        w,
+        w * 0.51,
+        1,
+        rot + 1.57 * j,
+        tint,
+      )
+  }
+  const chunks = []
+  for (const { type, items } of batches.values()) {
+    const mesh = new T.InstancedMesh(...types[type], items.length)
+    items.forEach(([m, t], i) => {
+      mesh.setMatrixAt(i, m)
+      mesh.setColorAt(i, new T.Color(t, t, t))
+    })
+    mesh.receiveShadow = true
+    mesh.castShadow = type < 3
+    mesh.computeBoundingSphere()
+    mesh.userData.range =
+      [97, 85, 100, 47, 56][type] + mesh.boundingSphere.radius
+    scene.add(mesh)
+    chunks.push(mesh)
+  }
+  return chunks
+}
+export function createWorld(container) {
+  const renderer = new T.WebGLRenderer({
+    antialias: true,
+    powerPreference: 'high-performance',
+  })
+  renderer.toneMapping = T.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.04
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
+  container.append(renderer.domElement)
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(72, 1, 0.045, 280)
+  scene.fog = new T.FogExp2(0xb8ccd6, 0.023)
+  const manager = new T.LoadingManager()
+  const ready = new Promise((resolve, reject) => {
+    manager.onLoad = resolve
+    manager.onError = (url) => reject(new Error('Could not load ' + url))
+  })
+  scene.add(camera)
+  const drawMuzzle = muzzle(camera, manager)
+  const skybox = sky(manager)
+  scene.add(skybox)
+  const ground = new T.PlaneGeometry(320, 320, 272, 272).rotateX(-PI / 2)
+  const p = ground.attributes.position
+  for (let i = 0; i < p.count; i++) p.setY(i, height(p.getX(i), p.getZ(i)))
+  ground.computeVertexNormals()
+  const maps = surfaces(manager),
+    { snow } = maps
+  const field = new T.Mesh(
+    ground,
+    winterLight(
+      new T.MeshStandardMaterial({
+        map: snow,
+        bumpMap: snow,
+        bumpScale: 0.034,
+        roughness: 0.8,
+      }),
+    ),
+  )
+  snowDetail(field.material)
+  field.receiveShadow = true
+  scene.add(field)
+  const sun = new T.DirectionalLight(0xffcb8c, 4.6)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(2048, 2048)
+  Object.assign(sun.shadow.camera, {
+    left: -29,
+    right: 29,
+    bottom: -29,
+    top: 29,
+    near: 1,
+    far: 135,
+  })
+  sun.shadow.normalBias = 0.034
+  sun.shadow.bias = -0.00025
+  sun.shadow.radius = 1.25
+  const ambient = new T.HemisphereLight(0xc0ddff, 0xa3aebc, 1.23)
+  scene.add(ambient, sun, sun.target)
+  const places = landmarks(scene),
+    detail = fieldDetails(scene, field.material),
+    thermal = heatVision()
+  let follow
+  const objects = terrain(),
+    chunks = forest(scene, objects, maps, manager)
+  const snowfall = drift(scene)
+  undergrowth(scene, objects, chunks, maps, maps.atlas)
+  const drawEffects = effects(scene)
+  const drawMark = territory(scene)
+  const colors = new Float32Array(p.count * 3).fill(1)
+  // Bake contact darkening into the snow beneath tree roots and boulders.
+  for (const obj of objects) {
+    const ix = Math.round((obj.x / 320 + 0.5) * 272),
+      iz = Math.round((obj.z / 320 + 0.5) * 272)
+    for (let dx = -3; dx <= 3; dx++)
+      for (let dz = -3; dz <= 3; dz++) {
+        const i = ix + dx + (iz + dz) * 273
+        const d = Math.hypot(p.getX(i) - obj.x, p.getZ(i) - obj.z)
+        const shadow =
+          1 - 0.72 * Math.exp((-d * d) / (1.12 + obj.r * obj.r * 2))
+        for (let ch = 0; ch < 3; ch++) colors[3 * i + ch] *= shadow
+      }
+  }
+  // The wooden stall blocks sight and movement like a tall rock.
+  for (const dx of [-1.1, 0, 1.1])
+    objects.push({ x: shop.x + dx, z: shop.z - 1.6, h: 3, r: 1.07, rock: true })
+  ground.setAttribute('color', new T.BufferAttribute(colors, 3))
+  field.material.vertexColors = true
+  const marker = new T.Vector3()
+  const drawPrints = footprints(scene)
+  function resize() {
+    // Bound fill rate on 4K/5K displays while keeping the UI at native resolution.
+    renderer.setPixelRatio(
+      Math.min(
+        devicePixelRatio,
+        1.65,
+        Math.sqrt(7000000 / (innerWidth * innerHeight)),
+      ),
+    )
+    renderer.setSize(innerWidth, innerHeight)
+    camera.aspect = innerWidth / innerHeight
+    camera.updateProjectionMatrix()
+  }
+  resize()
+  window.addEventListener('resize', resize)
+  const drawEncounter = encounters(scene),
+    drawSighting = sightings(scene),
+    drawPack = companions(scene, winterLight)
+  const lit = new WeakSet()
+  let actors = [],
+    old,
+    bob = 0,
+    lean = 0
+  function render(game, dt, settings) {
+    if (old !== game) {
+      actors.forEach((o) => {
+        o.dispose()
+        scene.remove(o)
+      })
+      actors = []
+      old = game
+      bob = lean = 0
+    }
+    for (let index = 0; index < game.actors.length; index++) {
+      const a = game.actors[index],
+        previous = actors[index]
+      if (previous?.actor === a) continue
+      if (previous) {
+        previous.dispose()
+        scene.remove(previous)
+      }
+      const o = animal(a)
+      if (a.sled) {
+        o.vehicle = sled()
+        o.add(o.vehicle)
+        const dispose = o.dispose
+        o.dispose = () => {
+          dispose()
+          o.vehicle.traverse((c) => c.geometry?.dispose())
+        }
+      }
+      o.traverse((child) => {
+        const m = child.material
+        if (
+          (m?.isMeshStandardMaterial || m?.isMeshLambertMaterial) &&
+          !lit.has(m)
+        ) {
+          winterLight(m)
+          lit.add(m)
+        }
+      })
+      scene.add(o)
+      o.actor = a
+      actors[index] = o
+    }
+    follow ||= player(scene, camera)
+    daylight(game, sun, ambient, scene)
+    places(game)
+    drawEncounter(game)
+    drawSighting(game)
+    detail(game)
+    dt *= game.vision ? 0.35 : 1
+    drawPack(game, dt)
+    const { wolf: w, time: t, steps } = game
+    const stride = Math.min(1, game.speed / 8),
+      bite = Math.sin((game.bite / 0.35) * PI)
+    bob +=
+      ((game.stalk && !game.markProgress ? -0.34 : 0) - bob) *
+      Math.min(1, dt * 12)
+    const motion = settings.bob ? 1 : 0
+    // Accept held input throughout the fall but wait for ground contact
+    // before the muzzle and neck settle into the feeding pose.
+    const eating =
+      !!game.feed &&
+      t - game.meal.downAt >=
+        (game.meal.bear ? 0.66 : game.meal.hare ? 0.33 : 0.55)
+    lean +=
+      ((eating ? 0.41 + 0.035 * sin(t * 7) : 0) - lean) *
+      (1 - Math.exp(-dt * 10))
+    camera.position.set(
+      w.x,
+      height(w.x, w.z) +
+        0.88 +
+        bob +
+        motion * (0.055 * stride * sin(steps * 2) + 0.01 * sin(t * 2)) -
+        0.09 * bite -
+        0.44 * lean,
+      w.z,
+    )
+    camera.rotation.set(
+      w.pitch - 0.072 * bite - lean,
+      -w.yaw,
+      motion * 0.017 * sin(steps) * stride,
+      'YXZ',
+    )
+    camera.fov +=
+      ((game.sprint ? 80 : game.stalk ? 64 : 72) + bite * 5 - camera.fov) *
+      Math.min(1, dt * 6)
+    camera.updateProjectionMatrix()
+    const bodyYaw = follow(
+      game,
+      dt,
+      settings.third,
+      motion,
+      settings.zoom,
+      eating,
+    )
+    drawMuzzle(
+      t,
+      steps,
+      motion * stride,
+      bite,
+      !settings.third && !game.hidden && !game.human && !game.courtship,
+    )
+    skybox.position.copy(camera.position)
+    sun.target.position.set(w.x, 0, w.z)
+    sun.position.copy(sun.target.position).addScaledVector(sunDir, 65)
+    for (const mesh of chunks)
+      mesh.visible =
+        mesh.boundingSphere.center.distanceTo(camera.position) <
+        mesh.userData.range
+    actors.forEach((o, i) => {
+      const a = game.actors[i]
+      o.visible = !a.eaten && Math.hypot(a.x - w.x, a.z - w.z) < 76
+      if (o.vehicle) o.vehicle.visible = !!a.sled
+      if (o.goggles) o.goggles.visible = !!game.goggles && !a.dead
+      if (o.visible) thermal(o, game.vision && !a.dead)
+      if (o.visible)
+        o.updatePose(
+          height(a.x, a.z) + (a.lift || 0),
+          t,
+          a === game.markSpot ? game.markProgress : 0,
+        )
+    })
+    drawMark(game, actors, camera, dt, bodyYaw)
+    drawPrints(game)
+    snowfall(game, dt)
+    drawEffects(game, camera, bodyYaw, actors)
+    renderer.render(scene, camera)
+  }
+  function project(a, offset) {
+    return marker
+      .set(
+        a.x,
+        height(a.x, a.z) +
+          (a.lift || 0) +
+          (offset ??
+            (a.dead ? 0.55 : a.hare ? 0.86 : a.kind === 'Stag' ? 2.62 : 2.11)),
+        a.z,
+      )
+      .project(camera)
+  }
+  let room
+  function fitting(display, dt) {
+    room ||= fittingRoom(renderer)
+    room(display, dt)
+  }
+  return {
+    ready,
+    objects,
+    render,
+    fitting,
+    project,
+    canvas: renderer.domElement,
+  }
+}

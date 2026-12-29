@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b161b" />
+    <title>Wolf Simulator • Frostpine Ridge</title>
+    <link rel="icon" href="data:," />
+    <link rel="preload" href="/wolf.png" as="image" />
+  </head>
+  <body>
+    <main>
+      <div id="forest"></div>
+      <div id="hud" hidden>
+        <div id="breath"></div>
+        <div id="shade"></div>
+        <div id="privacy" hidden aria-hidden="true">
+          <i>♥</i><i>♥</i><i>♥</i><i>♥</i><i>♥</i><i>♥</i>
+          <b>Censored</b>
+        </div>
+        <div id="mission">
+          <small id="period">DAY 1</small>
+          <div><b id="score">00:00</b> <span id="record"></span></div>
+          <div id="domain"></div>
+          <div id="pack"></div>
+        </div>
+        <div id="compass">
+          <div id="bearings"></div>
+          <i></i>
+        </div>
+        <div id="markers"></div>
+        <div id="wanted" aria-label="Wanted level"></div>
+        <div id="wallet"></div>
+        <div id="conditions"></div>
+        <div id="event"></div>
+        <div id="beacons"></div>
+        <canvas id="map" width="360" height="360"></canvas>
+        <div id="wind">
+          <span
+            ><svg viewBox="0 0 24 24">
+              <path d="M12 2 4 21l8-5 8 5Z" fill="currentColor" /></svg
+          ></span>
+          Wind
+        </div>
+        <div id="alarm"></div>
+        <div id="trail" hidden></div>
+        <div id="unlock" hidden>Click to capture mouse · Drag to look</div>
+        <div id="threat"></div>
+        <div id="reticle"></div>
+        <div id="message" role="status"></div>
+        <div id="stats"></div>
+        <div id="hints">
+          <kbd>V</kbd> View <kbd>Q</kbd> Scent map <kbd>F</kbd> Thermal
+          <kbd>H</kbd> Howl <kbd>B</kbd> Dig <kbd>M</kbd> Mark <kbd>G</kbd> Mate
+        </div>
+        <button
+          class="round"
+          id="pause"
+          aria-label="Pause"
+          data-icon="pause"
+        ></button>
+        <div id="touch">
+          <div id="stick"><i></i></div>
+          <button data-code="KeyC" data-icon="eye" aria-label="Stalk"></button>
+          <button data-code="KeyQ" data-icon="wind" aria-label="Scent"></button>
+          <button
+            data-code="ShiftLeft"
+            data-icon="bolt"
+            aria-label="Sprint"
+          ></button>
+          <button
+            id="mark"
+            hidden
+            data-code="KeyM"
+            data-icon="drop"
+            aria-label="Hold to mark territory"
+          ></button>
+          <div id="actions">
+            <button data-code="KeyG" id="mate" hidden>Mate</button>
+            <button data-code="KeyV" aria-label="Switch view">View</button>
+            <button data-code="KeyF" aria-label="Wolf vision">Heat</button>
+            <button data-code="KeyH" aria-label="Howl">Howl</button>
+            <button data-code="KeyB" aria-label="Dig or emerge">Dig</button>
+            <button id="enterShop" data-code="KeyR" hidden>Shop</button>
+            <button id="grill" data-code="KeyE" hidden>Grill</button>
+          </div>
+          <button
+            data-code="Space"
+            data-icon="paw"
+            aria-label="Bite or feed"
+          ></button>
+        </div>
+      </div>
+      <div id="backdrop"></div>
+      <canvas id="snow"></canvas>
+      <section id="shop" hidden aria-label="Wolf shop">
+        <div id="turntable"><span>↔ &nbsp; Drag to rotate</span></div>
+        <div id="counter">
+          <div id="shop-line">
+            Frostpine Ridge <strong id="balance"></strong>
+          </div>
+          <h2>Wolf Shop</h2>
+          <div id="shop-tabs">
+            <button data-slot="hat">Hats</button
+            ><button data-slot="coat">Outfits</button>
+          </div>
+          <div id="goods"></div>
+          <button class="primary" id="buy"></button>
+          <button id="leave">Return to forest</button>
+        </div>
+      </section>
+      <section id="title">
+        <h1>WOLF</h1>
+        <div class="sub"><i></i>Simulator<i></i></div>
+        <nav>
+          <button class="primary" id="start" data-icon="paw">Start Hunt</button>
+          <button id="story" data-icon="eye">His Story</button>
+          <button id="guide" data-icon="book">How to Play</button>
+          <button id="settings" data-icon="gear">Settings</button>
+        </nav>
+      </section>
+      <footer>
+        <div id="place" data-icon="mountain">Frostpine Ridge</div>
+        <button class="round" id="audio" aria-label="Toggle sound"></button>
+        <button
+          class="round"
+          id="full"
+          aria-label="Toggle fullscreen"
+          data-icon="full"
+        ></button>
+      </footer>
+      <section id="intro" hidden aria-label="The story so far">
+        <div id="intro-veil"></div>
+        <div id="intro-fade"></div>
+        <div id="intro-caption" aria-live="polite">
+          <small id="intro-chapter"></small>
+          <p id="intro-line"></p>
+        </div>
+        <div id="intro-progress" aria-hidden="true"></div>
+        <button id="intro-skip"><span>Skip story</span><kbd>Esc</kbd></button>
+      </section>
+      <div id="overlay" hidden>
+        <section
+          id="panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="headline"
+        ></section>
+      </div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
